@@ -10,7 +10,7 @@ concurrency:
 
 jobs:
   ci:
-    uses: europeana/metis-actions/.github/workflows/ci.yml@main
+    uses: europeana/metis-actions/.github/workflows/ci.yml@304dd313eac286a8ad0a59b9261c91d690ceddcc
     with:
       sonar_organization: europeana
       sonar_project_key: europeana_clio
@@ -19,7 +19,7 @@ jobs:
 
   docker-build_clio-reporting:
     needs: ci
-    uses: europeana/metis-actions/.github/workflows/docker-build-push.yml@main
+    uses: europeana/metis-actions/.github/workflows/docker-build-push.yml@304dd313eac286a8ad0a59b9261c91d690ceddcc
     with:
       docker-organization: europeana
       docker-image-name: clio-reporting
@@ -30,7 +30,7 @@ jobs:
 
   docker-build_clio-link-checking-runner:
     needs: ci
-    uses: europeana/metis-actions/.github/workflows/docker-build-push.yml@main
+    uses: europeana/metis-actions/.github/workflows/docker-build-push.yml@304dd313eac286a8ad0a59b9261c91d690ceddcc
     with:
       docker-organization: europeana
       docker-image-name: clio-link-checking-runner

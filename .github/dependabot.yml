@@ -10,3 +10,7 @@ updates:
       - "/clio-link-checking/clio-link-checking-runner"
     schedule:
       interval: "weekly"
+    ignore:
+      - dependency-name: "eclipse-temurin"
+        update-types:
+          - "version-update:semver-major"

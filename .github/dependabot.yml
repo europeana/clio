@@ -4,3 +4,9 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+  - package-ecosystem: "docker"
+    directories:
+      - "/clio-reporting/clio-reporting-rest"
+      - "/clio-link-checking/clio-link-checking-runner"
+    schedule:
+      interval: "weekly"

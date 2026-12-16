@@ -43,7 +43,6 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.time.Instant;
 import java.time.ZoneId;
-import java.time.temporal.ChronoUnit;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
@@ -160,11 +159,8 @@ class ReportingControllerTest {
   void getBatches_whenGetLatestBatches_returnsOK() throws Exception {
     // Given
     BatchWithCounters batchMock = mock(BatchWithCounters.class);
-    Instant batchTimestamp = Instant.now().truncatedTo(ChronoUnit.MILLIS);
-    String expectedTimestamp = normalizeDate(batchTimestamp.atZone(ZoneId.systemDefault())
-                                             .toOffsetDateTime()
-                                             .toString());
-    batchTimestamp = Instant.parse(expectedTimestamp);
+    Instant batchTimestamp = Instant.parse("2026-12-16T09:12:25.123Z");
+    String expectedTimestamp = batchTimestamp.atZone(ZoneId.systemDefault()).toOffsetDateTime().toString();
     when(batchMock.getBatchId()).thenReturn(123L);
     when(batchMock.getDatasetsExcludedAlreadyRunning()).thenReturn(2);
     when(batchMock.getDatasetsExcludedNotIndexed()).thenReturn(4);
@@ -408,9 +404,5 @@ class ReportingControllerTest {
     assertEquals(ioException, exception.getCause());
     verify(response).setHeader(HttpHeaders.CONTENT_TYPE, "text/csv");
     verify(response, times(2)).setHeader(anyString(), anyString());
-  }
-
-  String normalizeDate(String s) {
-    return s.replaceFirst("(\\.\\d{8})0(\\+\\d{2}:\\d{2})$", "$1$2");
   }
 }

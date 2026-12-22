@@ -5,8 +5,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import eu.europeana.clio.common.model.DatasetSummary;
@@ -33,6 +36,7 @@ import org.hibernate.query.criteria.HibernateCriteriaBuilder;
 import org.hibernate.query.criteria.JpaCoalesce;
 import org.hibernate.query.criteria.JpaCriteriaQuery;
 import org.hibernate.query.criteria.JpaExpression;
+import org.hibernate.query.criteria.JpaFunction;
 import org.hibernate.query.criteria.JpaJoin;
 import org.hibernate.query.criteria.JpaParameterExpression;
 import org.hibernate.query.criteria.JpaPath;
@@ -775,6 +779,108 @@ class DatasetDaoTest {
     assertNotNull(result);
     assertEquals(1, result.getDatasetId().size());
     assertTrue(result.getDatasetId().contains("ds1"));
+  }
+
+  @Test
+  void findDatasetsSummaryFilterOptions_withoutSelections_runsSingleQuery() throws Exception {
+    // Given
+    SessionFactory sessionFactory = mock(SessionFactory.class);
+    DatasetDao datasetDao = new DatasetDao(sessionFactory);
+    FieldFilters inputFilters = FieldFilters.sanitizeFieldFilters(new FieldFilters());
+    Session session = mock(Session.class);
+    HibernateCriteriaBuilder criteriaBuilder = mock(HibernateCriteriaBuilder.class);
+    JpaJoin<DatasetRow, RunRow> dataset = mock(JpaJoin.class);
+    Query query = mockQuery(sessionFactory, session, criteriaBuilder, dataset);
+    when(query.getResultStream()).thenReturn(Stream.of(
+        new DatasetSummary("datasetId1", "datasetName1", 100L, LocalDate.now(), "provider1", "dataProvider1", 75)));
+
+    // When
+    FieldFilters result = datasetDao.findDatasetsSummaryFilterOptions(inputFilters);
+
+    // Then
+    verify(session, times(1)).createQuery(any(CriteriaQuery.class));
+    assertEquals(new TreeSet<>(Set.of("provider1")), result.getProvider());
+    assertEquals(new TreeSet<>(Set.of("datasetId1")), result.getDatasetId());
+  }
+
+  @Test
+  void findDatasetsSummaryFilterOptions_selectedFieldKeepsSiblingOptions_otherFieldsAreNarrowed() throws Exception {
+    // Given: provider1 is selected
+    SessionFactory sessionFactory = mock(SessionFactory.class);
+    DatasetDao datasetDao = new DatasetDao(sessionFactory);
+    FieldFilters inputFilters = new FieldFilters();
+    inputFilters.setProvider(new TreeSet<>(Set.of("provider1")));
+    inputFilters = FieldFilters.sanitizeFieldFilters(inputFilters);
+    Session session = mock(Session.class);
+    HibernateCriteriaBuilder criteriaBuilder = mock(HibernateCriteriaBuilder.class);
+    JpaJoin<DatasetRow, RunRow> dataset = mock(JpaJoin.class);
+    Query query = mockQuery(sessionFactory, session, criteriaBuilder, dataset);
+    mockValueFieldPath(criteriaBuilder, dataset, FieldNames.DATASET_PROVIDER_DB);
+
+    DatasetSummary provider1Dataset = new DatasetSummary("datasetId1", "datasetName1", 100L, LocalDate.now(),
+        "provider1", "dataProvider1", 75);
+    DatasetSummary provider2Dataset = new DatasetSummary("datasetId2", "datasetName2", 200L, LocalDate.now(),
+        "provider2", "dataProvider2", 80);
+    // First query: provider options, provider selection ignored. Second query: all filters applied.
+    when(query.getResultStream()).thenReturn(Stream.of(provider1Dataset, provider2Dataset), Stream.of(provider1Dataset));
+
+    // When
+    FieldFilters result = datasetDao.findDatasetsSummaryFilterOptions(inputFilters);
+
+    // Then
+    verify(session, times(2)).createQuery(any(CriteriaQuery.class));
+    // The provider filter is set only in the query with all filters applied
+    verify(query, times(1)).setParameter(eq(FieldNames.DATASET_PROVIDER_DB + "Parameter"), any());
+    assertEquals(new TreeSet<>(Set.of("provider1", "provider2")), result.getProvider());
+    assertEquals(new TreeSet<>(Set.of("dataProvider1")), result.getDataProvider());
+    assertEquals(new TreeSet<>(Set.of("datasetId1")), result.getDatasetId());
+    assertEquals(new TreeSet<>(Set.of("datasetName1")), result.getDatasetName());
+    // The input filters are not modified
+    assertEquals(new TreeSet<>(Set.of("provider1")), inputFilters.getProvider());
+  }
+
+  @Test
+  void findDatasetsSummaryFilterOptions_eachSelectedFieldIsNarrowedByTheOtherSelections() throws Exception {
+    // Given: provider1 and dataProvider1 are selected
+    SessionFactory sessionFactory = mock(SessionFactory.class);
+    DatasetDao datasetDao = new DatasetDao(sessionFactory);
+    FieldFilters inputFilters = new FieldFilters();
+    inputFilters.setProvider(new TreeSet<>(Set.of("provider1")));
+    inputFilters.setDataProvider(new TreeSet<>(Set.of("dataProvider1")));
+    inputFilters = FieldFilters.sanitizeFieldFilters(inputFilters);
+    Session session = mock(Session.class);
+    HibernateCriteriaBuilder criteriaBuilder = mock(HibernateCriteriaBuilder.class);
+    JpaJoin<DatasetRow, RunRow> dataset = mock(JpaJoin.class);
+    Query query = mockQuery(sessionFactory, session, criteriaBuilder, dataset);
+    mockValueFieldPath(criteriaBuilder, dataset, FieldNames.DATASET_PROVIDER_DB);
+    mockValueFieldPath(criteriaBuilder, dataset, FieldNames.DATASET_DATA_PROVIDER_DB);
+
+    DatasetSummary p1dp1 = new DatasetSummary("datasetId1", "datasetName1", 100L, LocalDate.now(), "provider1", "dataProvider1", 75);
+    DatasetSummary p2dp1 = new DatasetSummary("datasetId2", "datasetName2", 100L, LocalDate.now(), "provider2", "dataProvider1", 75);
+    DatasetSummary p1dp2 = new DatasetSummary("datasetId3", "datasetName3", 100L, LocalDate.now(), "provider1", "dataProvider2", 75);
+    when(query.getResultStream()).thenReturn(
+        Stream.of(p1dp1, p2dp1),  // provider options: only dataProvider1 applies
+        Stream.of(p1dp1, p1dp2),  // data provider options: only provider1 applies
+        Stream.of(p1dp1));        // dataset id/name options: all filters apply
+
+    // When
+    FieldFilters result = datasetDao.findDatasetsSummaryFilterOptions(inputFilters);
+
+    // Then
+    verify(session, times(3)).createQuery(any(CriteriaQuery.class));
+    assertEquals(new TreeSet<>(Set.of("provider1", "provider2")), result.getProvider());
+    assertEquals(new TreeSet<>(Set.of("dataProvider1", "dataProvider2")), result.getDataProvider());
+    assertEquals(new TreeSet<>(Set.of("datasetId1")), result.getDatasetId());
+    assertEquals(new TreeSet<>(Set.of("datasetName1")), result.getDatasetName());
+  }
+
+  private static void mockValueFieldPath(HibernateCriteriaBuilder criteriaBuilder, JpaJoin<DatasetRow, RunRow> dataset,
+      String fieldName) {
+    JpaFunction<String> jpaFunction = mock(JpaFunction.class);
+    when(criteriaBuilder.trim(dataset.get(fieldName))).thenReturn(jpaFunction);
+    JpaParameterExpression<Set> parameter = mock(JpaParameterExpression.class);
+    when(parameter.getName()).thenReturn(fieldName + "Parameter");
+    when(criteriaBuilder.parameter(Set.class, fieldName + "Parameter")).thenReturn(parameter);
   }
 
   @Test

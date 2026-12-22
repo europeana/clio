@@ -144,7 +144,7 @@ public class DatasetDaoSupport {
       Join<RunRow, DatasetRow> dataset, Map<ParameterExpression<?>, Object> parametersMap, String fieldName) {
     if (!(fieldValue == null || fieldValue.isEmpty())) {
       ParameterExpression<Set> parameter = criteriaBuilder.parameter(Set.class, fieldName + PREFIX_PARAMETER);
-      predicates.add(dataset.get(fieldName).in(parameter));
+      predicates.add(criteriaBuilder.trim(dataset.get(fieldName)).in(parameter));
       parametersMap.put(parameter, fieldValue);
     }
   }
@@ -202,9 +202,9 @@ public class DatasetDaoSupport {
 
     // select
     criteriaQuery.select(criteriaBuilder.construct(DatasetSummary.class, queryParts.dataset().get(FieldNames.DATASET_ID_DB),
-        queryParts.dataset().get(FieldNames.DATASET_NAME_DB), queryParts.dataset().get(FieldNames.DATASET_SIZE),
-        queryParts.dataset().get(FieldNames.DATASET_LAST_INDEX), queryParts.dataset().get(FieldNames.DATASET_PROVIDER_DB),
-        queryParts.dataset().get(FieldNames.DATASET_DATA_PROVIDER_DB),
+        criteriaBuilder.trim(queryParts.dataset().get(FieldNames.DATASET_NAME_DB)), queryParts.dataset().get(FieldNames.DATASET_SIZE),
+        queryParts.dataset().get(FieldNames.DATASET_LAST_INDEX), criteriaBuilder.trim(queryParts.dataset().get(FieldNames.DATASET_PROVIDER_DB)),
+        criteriaBuilder.trim(queryParts.dataset().get(FieldNames.DATASET_DATA_PROVIDER_DB)),
         queryParts.percentLinksInOperation().alias(FieldNames.PERCENT_LINKS_IN_OPERATION_DB)));
 
     // where & having

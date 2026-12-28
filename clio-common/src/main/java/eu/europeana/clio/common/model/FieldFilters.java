@@ -188,4 +188,16 @@ public class FieldFilters {
         .replace("\"", "&quot;")
         .replace("'", "&#39;");
   }
+
+  /**
+   * Copy of field filters.
+   *
+   * @param filters the filters
+   * @return the field filters
+   */
+  public static FieldFilters copyOf(FieldFilters filters) {
+    return new FieldFilters(filters.getProvider(), filters.getDataProvider(), filters.getDatasetId(),
+        filters.getDatasetName(), filters.getExcludedDatasetId(), filters.getDateFrom(), filters.getDateTo(),
+        filters.getPercentLinksInOperationFrom(), filters.getPercentLinksInOperationTo());
+  }
 }

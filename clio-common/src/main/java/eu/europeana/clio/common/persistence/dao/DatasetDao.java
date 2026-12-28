@@ -1,5 +1,6 @@
 package eu.europeana.clio.common.persistence.dao;
 
+import static eu.europeana.clio.common.model.FieldFilters.copyOf;
 import static eu.europeana.clio.common.persistence.dao.DatasetDaoSupport.getDatasetCheckSummaryTypedQuery;
 import static eu.europeana.clio.common.persistence.dao.DatasetDaoSupport.getDatasetSummaryTypedQuery;
 
@@ -14,10 +15,8 @@ import eu.europeana.clio.common.model.Pagination;
 import eu.europeana.clio.common.persistence.HibernateSessionUtils;
 import eu.europeana.clio.common.persistence.model.DatasetRow;
 import jakarta.persistence.TypedQuery;
-import java.util.EnumMap;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.SortedSet;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
 import org.hibernate.SessionFactory;
@@ -79,40 +78,71 @@ public class DatasetDao {
   }
 
   /**
-   * Find datasets summary filter options field filters.
+   * Find the filter options for the dataset summaries, using associative filtering.
+   * <p>
+   * The options of each value field ({@link ClioFilterField}) are the values still possible given the selections in all
+   * <em>other</em> filters. The field's own selection is ignored when computing its options. As a result:
+   * <ul>
+   *   <li>a field without a selection lists only the values compatible with the other selections;</li>
+   *   <li>a field with a selection still lists its sibling values, so the selection can be extended or changed.</li>
+   * </ul>
+   * The range filters (dates, percentage of links in operation) and the excluded dataset ids always apply, and are
+   * returned unchanged.
    *
    * @param filters the filters
-   * @return the field filters
+   * @return the field filters holding, per value field, the possible values
    * @throws PersistenceException the persistence exception
    */
   public FieldFilters findDatasetsSummaryFilterOptions(FieldFilters filters) throws PersistenceException {
     return hibernateSessionUtils.performInSession(session -> {
-      TypedQuery<DatasetSummary> query = getDatasetSummaryTypedQuery(filters, session);
-      List<DatasetSummary> datasetSummaries = query.getResultStream().toList();
-      Map<ClioFilterField, Set<String>> result = new EnumMap<>(ClioFilterField.class);
-      ClioFilterField.getValueFields().forEach(fieldName -> {
-        Set<String> stringSet = switch (fieldName) {
-          case DATASET_NAME ->
-              datasetSummaries.stream().map(DatasetSummary::datasetName).filter(value -> value != null && !value.isEmpty())
-                              .collect(Collectors.toSet());
-          case DATASET_ID ->
-              datasetSummaries.stream().map(DatasetSummary::datasetId).filter(value -> value != null && !value.isEmpty())
-                              .collect(Collectors.toSet());
-          case PROVIDER ->
-              datasetSummaries.stream().map(DatasetSummary::provider).filter(value -> value != null && !value.isEmpty())
-                              .collect(Collectors.toSet());
-          case DATA_PROVIDER ->
-              datasetSummaries.stream().map(DatasetSummary::dataProvider).filter(value -> value != null && !value.isEmpty())
-                              .collect(Collectors.toSet());
-        };
-        result.put(fieldName, stringSet);
-      });
-
-      return new FieldFilters(new TreeSet<>(result.get(ClioFilterField.PROVIDER)),
-          new TreeSet<>(result.get(ClioFilterField.DATA_PROVIDER)), new TreeSet<>(result.get(ClioFilterField.DATASET_ID)),
-          new TreeSet<>(result.get(ClioFilterField.DATASET_NAME)), filters.getExcludedDatasetId(), filters.getDateFrom(),
-          filters.getDateTo(), filters.getPercentLinksInOperationFrom(), filters.getPercentLinksInOperationTo());
+      final FieldFilters fieldFiltersOptions = copyOf(filters);
+      // Fields without a selection share the result of the query with all filters applied, run at most once.
+      List<DatasetSummary> allFiltersApplied = null;
+      for (ClioFilterField clioFilterField : ClioFilterField.values()) {
+        final List<DatasetSummary> candidates;
+        if (hasFilterFieldSelection(filters, clioFilterField)) {
+          final FieldFilters filtersWithoutField = copyOf(filters);
+          // clear the current field
+          clioFilterField.getValueFilterSetter().accept(filtersWithoutField, null);
+          // get the candidates without the field
+          candidates = getDatasetSummaryTypedQuery(filtersWithoutField, session).getResultStream().toList();
+        } else {
+          if (allFiltersApplied == null) {
+            allFiltersApplied = getDatasetSummaryTypedQuery(filters, session).getResultStream().toList();
+          }
+          candidates = allFiltersApplied;
+        }
+        // set the field with the possible options
+        clioFilterField.getValueFilterSetter().accept(fieldFiltersOptions, collectCandidateValues(candidates, clioFilterField));
+      }
+      return fieldFiltersOptions;
     });
+  }
+
+  /**
+   * Has filter field selection boolean.
+   *
+   * @param filters the filters
+   * @param field the field
+   * @return the boolean
+   */
+  private static boolean hasFilterFieldSelection(FieldFilters filters, ClioFilterField field) {
+    final SortedSet<String> selection = field.getValueFilterGetter().apply(filters);
+    return selection != null && !selection.isEmpty();
+  }
+
+  /**
+   * Collect candidate values sorted set.
+   *
+   * @param datasetSummaries the dataset summaries
+   * @param field the field
+   * @return the sorted set
+   */
+  private static SortedSet<String> collectCandidateValues(List<DatasetSummary> datasetSummaries, ClioFilterField field) {
+    return datasetSummaries.stream()
+                           .map(field.getDatasetSummaryValueGetter())
+                           .filter(value -> value != null && !value.isEmpty())
+                           .collect(Collectors.toCollection(TreeSet::new));
   }
 
   /**

@@ -233,8 +233,8 @@ public class DatasetDaoSupportTest {
     ParameterExpression<Set> paramExpression = mock(ParameterExpression.class);
     when(criteriaBuilder.parameter(Set.class, fieldName + "Parameter")).thenReturn(paramExpression);
     Predicate predicate = mock(Predicate.class);
-    Path<Object> path = mock(Path.class);
-    when(dataset.get(fieldName)).thenReturn(path);
+    Expression<String> path = mock(Expression.class);
+    when(criteriaBuilder.trim(dataset.get(fieldName))).thenReturn(path);
     when(path.in(paramExpression)).thenReturn(predicate);
 
     // When
